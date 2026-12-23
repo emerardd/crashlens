@@ -1,31 +1,31 @@
-# 演示录像
+# CrashLens 演示录像
 
-**[demo.mp4](demo.mp4)**（约 2 分 10 秒，1440×900，带中文字幕，无配音）
+[观看 demo.mp4](demo.mp4) · 1 分 05 秒 · 1920 × 1080 · 25 fps · 中文字幕 · 无配音
 
-录像是 CrashLens 网页界面的真实运行过程：由 `code/scripts/record_demo.py` 用 Playwright 驱动本机 Edge 浏览器操作平台并录屏，没有剪辑或预置结果。被测软件是自带的教学程序 DataCraft（`code/examples/datacraft-buggy`，含预设缺陷）。
+**17 次异常或超时，为什么只有 6 组？** 以 DataCraft 教学程序为例，视频从待测软件目录开始，展示一次实际运行的进度，再通过归档结果解释次数和分组的区别。
 
-## 录像内容
+| 时间 | 画面 | 观察重点 |
+| --- | --- | --- |
+| 00:00 | 开场 | 80 个标记中，17 个代表异常或超时 |
+| 00:05 | 目录与配置 | 选择教学示例，查看待测目录和本次配置 |
+| 00:15 | 真实运行片段，3 倍速 | 进度条、结果计数和分组随运行更新 |
+| 00:25 | 缺陷版汇总 | 15 次异常、2 次超时，合计 17 次 |
+| 00:30 | 分组列表 | 三组 KeyError 分别出现 1、3、5 次 |
+| 00:41 | 平台输出 | 查看软件生成的离线 HTML 汇总 |
+| 00:49 | 修复版记录 | 20 次通过、60 次正常拒绝 |
+| 00:55 | 双版本对照 | 区分用例次数、分组数量与代表输入数量 |
 
-| 时间 | 内容 |
-| --- | --- |
-| 0:00 | 平台介绍：输入待测软件目录 → 动态执行 → 捕获崩溃/异常 → 输出 Bug 报告 |
-| 0:08 | **输入**：点击“缺陷演示”填入待测软件目录，平台读取 `crashlens.toml`（启动命令、标准输入、80 个用例、随机种子 42） |
-| 0:20 | **动态执行**：开始测试，平台真实启动目标进程，从正常种子生成边界值、JSON 结构变异和字节变异输入，实时统计结果 |
-| 0:50 | **捕获结果**：80 个用例中发现 6 个失败分组（KeyError、ZeroDivisionError、TypeError 等未捕获异常及超时），每组均 2/2 重放一致 |
-| 1:05 | **Bug 证据**：ZeroDivisionError 的触发输入、退出状态、完整堆栈（`datacraft.py` 第 28 行）、自动缩减后的最小输入 |
-| 1:20 | **重放**：一键重放，再次观察到相同失败签名 |
-| 1:30 | **修复版本回归**：同一输入在 `datacraft-fixed` 上被正常拒绝，原异常不再出现 |
-| 1:40 | **输出**：导出离线 HTML 报告，逐个查看在待测软件中找到的 Bug 及证据 |
+## 素材来源
 
-## 重新录制
+右上角标明画面来源。00:15–00:25 取自仓库历史版本 `c67b9fc` 的原始实录，截取约 30 秒，以 3 倍速播放并裁去旧字幕。其余操作镜头由 Playwright 在 Edge 中重新录制，载入[已归档的验收数据](../code/examples/acceptance/readme.md)。开场和对照图由同一批数据制作。视频经过剪辑，未重新执行后台测试。两批画面中的任务编号和耗时可能不同。
 
-在已安装平台的虚拟环境中额外安装 Playwright（录像依赖，不是平台运行依赖），然后从仓库根目录运行：
+## 重新生成视频
+
+在仓库根目录执行以下命令。需要本机已安装 Edge、Git 和带 libx264 的 FFmpeg，仓库历史需包含原片所在的提交。浅克隆或源码压缩包也可以把该版本原片放入 `video/raw/original.mp4`。
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install playwright
-.\.venv\Scripts\python.exe -m playwright install ffmpeg
+.\.venv\Scripts\python.exe -m pip install playwright jinja2
 .\.venv\Scripts\python.exe code\scripts\record_demo.py
-ffmpeg -i video\raw\video-out\<生成的文件>.webm -c:v libx264 -crf 26 -pix_fmt yuv420p -movflags +faststart video\demo.mp4
 ```
 
-脚本使用本机已安装的 Microsoft Edge，启动一个独立的平台服务（端口 8791，数据写入 `video/raw/`，该目录已被 `.gitignore` 忽略）。
+[录制脚本](../code/scripts/record_demo.py) 按时间轴采集浏览器画面，[演示模板](../code/scripts/demo_stage.html) 提供标题、字幕、焦点框和对照图。候选成片写入 `video/raw/candidate.mp4`，不会覆盖已发布的视频。

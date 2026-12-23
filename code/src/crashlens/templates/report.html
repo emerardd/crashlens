@@ -52,7 +52,31 @@ p{margin:8px 0}
 .alert b{display:block;margin-bottom:4px;font-family:var(--ui);color:var(--warn)}
 .limits{margin-top:36px;padding:20px 22px;border-left:3px solid var(--signal);border-radius:0 7px 7px 0;background:#e2f0eb;font-size:12.5px;line-height:1.85;color:var(--ink-2)}
 .limits b{display:block;margin-bottom:6px;color:var(--signal)}
-@media print{body{padding:0;background:#fff}.finding,.panel,pre{break-inside:avoid}pre{max-height:none}}
+
+body{font-family:"Segoe UI","Microsoft YaHei",sans-serif;background:#eef3f2}
+main{padding:44px;background:white;border-top:6px solid #12766e;box-shadow:0 14px 48px #18393912}
+.masthead{border:0;background:#10383c;color:white;padding:28px;margin:-44px -44px 26px}
+.masthead p{color:#d0e2df}.eyebrow{color:#80e2c9}
+h1,h2,h3,.badge,.facts dt{font-family:"Segoe UI","Microsoft YaHei",sans-serif}
+.facts dd{font-size:24px;color:#0c675e}
+.facts div{background:#f0f7f5}
+.meta,pre,.finding h2{overflow-wrap:anywhere;white-space:pre-wrap}
+.finding h2{flex-wrap:wrap}
+.distribution{display:flex;height:12px;border-radius:4px;overflow:hidden;margin:16px 0}
+.distribution span{background:#82728e}.distribution .passed{background:#128575}.distribution .rejected{background:#5379a8}
+.distribution .exception,.distribution .crash{background:#cd543b}.distribution .timeout{background:#e6a538}
+@media(max-width:600px){body{padding:0}main{padding:16px}.masthead{margin:-16px -16px 18px;padding:18px}.facts{grid-template-columns:1fr 1fr}}
+@page{size:A4;margin:16mm 15mm}
+@media print{
+ *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ body,main{padding:0;background:white;box-shadow:none;font-size:10pt}
+ .masthead{margin:0 0 18px;padding:18px}
+ .facts{grid-template-columns:repeat(4,1fr)}
+ h2,h3{break-after:avoid}
+ .facts,.limits,.panel,.counts{break-inside:avoid}
+ .finding{break-before:page;padding:10px 14px}
+ pre{max-height:none;overflow:visible;font-size:9pt;line-height:1.45;orphans:3;widows:3}
+}
 </style>
 </head>
 <body>
@@ -71,9 +95,13 @@ p{margin:8px 0}
     <div><dt>用时 / 秒</dt><dd>{{ "%.1f" | format(job.elapsed_seconds | default(0)) }}</dd></div>
   </dl>
 
+  {% set labels = dict(passed="正常通过", rejected="正常拒绝", exception="异常", crash="崩溃", timeout="超时", abnormal_exit="异常退出", output_limit="输出超限", cancelled="已停止") %}
+  <h2>用例结果分布</h2>
+  {% if job.executed %}<div class="distribution" aria-hidden="true">{% for key,value in job.counts.items() %}<span class="{{ key }}" style="flex:{{ value }}"></span>{% endfor %}</div>{% endif %}
   <div class="counts">
-    {% for key, value in job.counts.items() %}<span class="count {{ key }}">{{ key }} <b>{{ value }}</b></span>{% endfor %}
+    {% for key, value in job.counts.items() %}<span class="count {{ key }}">{{ labels.get(key,key) }} <b>{{ value }}</b></span>{% endfor %}
   </div>
+  <p class="meta">辅助执行单独计数。失败分组按签名合并，组数不代表独立缺陷数量。</p>
   <p class="meta">完成状态：{{ job.current }}</p>
   {% if job.error %}<div class="alert"><b>执行错误</b>{{ job.error }}</div>{% endif %}
 

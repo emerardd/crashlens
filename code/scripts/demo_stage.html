@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#092f34;color:#f2fffa;font:28px "Microsoft YaHei";overflow:hidden}
+header,footer{position:absolute;left:64px;right:64px;display:flex;align-items:center}
+header{height:96px;gap:30px}
+header strong{font:700 36px "Segoe UI";letter-spacing:-1px}
+header b{font-size:24px;color:#93dcca;border-left:1px solid #527577;padding-left:29px}
+#source{margin-left:auto;font:23px "Microsoft YaHei";color:#c3dcd9}
+footer{top:936px;height:136px;font-size:38px;gap:36px}
+#step{color:#79e2c3;font-size:29px;white-space:nowrap;letter-spacing:2px}
+#stage{position:absolute;top:96px;left:64px;width:1792px;height:840px;overflow:hidden;background:#eaf2ef;border-radius:16px}
+iframe{border:0;width:1280px;height:600px;transform:scale(1.4);transform-origin:0 0}
+#highlight{position:absolute;border:4px solid #048b76;border-radius:13px;box-shadow:0 0 0 6px #fff9,0 0 0 2000px #062b332b;pointer-events:none;display:none}
+#cursor{position:absolute;width:46px;height:46px;border:4px solid #fff;background:#0b8a77be;border-radius:50%;box-shadow:0 2px 9px #10363466;display:none;pointer-events:none}
+article{position:absolute;inset:0;background:#e9f4ef;color:#0b3739;padding:86px 106px}
+small{color:#107965;letter-spacing:4px;font:700 25px "Segoe UI"}
+h1{font-size:79px;line-height:1.35;letter-spacing:-2px;margin:42px 0}
+p{font-size:32px;color:#426462;line-height:1.7}
+#orbit{position:absolute;width:610px;height:610px;right:90px;top:115px;display:grid;place-items:center;border:2px solid #98c6bb;border-radius:50%;background:repeating-radial-gradient(circle,#b6d9cf 0 1px,transparent 2px 60px)}
+#orbit div{display:grid;grid-template-columns:repeat(10,30px);gap:14px;transform:rotate(-9deg)}
+i{width:30px;height:30px;background:#218575;border-radius:50%}
+i:nth-last-child(-n+17){background:#d85c42;border-radius:6px}
+#compare h1{font-size:58px;margin:20px 0 52px}
+.row{display:flex;gap:26px;align-items:center;margin:26px 0;font-size:32px;font-weight:700}
+.bar{display:flex;width:1350px;color:white;font:600 39px/96px "Segoe UI";text-align:center;overflow:hidden;border-radius:10px}
+.bar span{width:25%;background:#127967}
+.bar span+span{background:#436890}
+.bar span+span+span{background:#bf4a36}
+#legend{display:flex;gap:50px;margin:34px 0 0 126px;font-size:29px}
+#legend b:before{content:"";display:inline-block;background:currentColor;width:21px;height:21px;margin-right:15px}
+#compare p{margin-top:60px}
+</style>
+<header><strong>CrashLens</strong><b>软件安全课程设计</b><div id="source"></div></header>
+<div id="stage">
+<iframe src="/app"></iframe>
+<div id="highlight"></div><div id="cursor"></div>
+<article id="open">
+<small>DATACRAFT　 /　 80 个用例</small>
+<h1>17 次异常或超时，<br>为什么只有 6 组？</h1>
+<p>从一份命令行程序的测试记录出发，<br>读懂次数、分组和修复结果。</p>
+<div id="orbit"><div></div></div>
+</article>
+<article id="compare" hidden>
+<small>DATACRAFT　 /　 两个版本各 80 个用例</small>
+<h1>正常通过次数相同，正常拒绝多了 17 次</h1>
+<div class="row">缺陷版<div class="bar"><span>20</span><span style="width:53.75%">43</span><span style="width:21.25%">17</span></div></div>
+<div class="row">修复版<div class="bar"><span>20</span><span style="width:75%">60</span></div></div>
+<div id="legend"><b style="color:#127967">通过</b><b style="color:#436890">正常拒绝</b><b style="color:#bf4a36">异常或超时</b></div>
+<p>独立核对的 6 份代表输入，在修复版中均被正常拒绝。</p>
+</article>
+</div>
+<footer><b id="step"></b><div id="text"></div></footer>
+<script>
+document.querySelector('#orbit div').innerHTML='<i></i>'.repeat(80)
+</script>

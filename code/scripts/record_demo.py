@@ -1,128 +1,186 @@
-"""Drive the real CrashLens web UI with Playwright (installed Edge) and record a demo video.
-
-Requires: pip install playwright && python -m playwright install ffmpeg
-Output: video/raw/video-out/*.webm (convert with ffmpeg to video/demo.mp4).
-"""
-import os, shutil, subprocess, sys, time, urllib.request
+"""Record the current read-only UI with archived data and insert original run footage."""
+import json
+import subprocess
 from pathlib import Path
+
+from jinja2 import Environment
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
-PY = Path(sys.executable)
-SP = ROOT / "video" / "raw"
-DATA = SP / "demo-data"
-VID = SP / "video-out"
-PORT = 8791
-URL = f"http://127.0.0.1:{PORT}"
-FIXED = str(ROOT / "code" / "examples" / "datacraft-fixed")
+RAW = ROOT / "video/raw"
+UI = ROOT / "code/src/crashlens"
+ARCHIVE = ROOT / "code/examples/acceptance/acceptance.json"
+OLD = "c67b9fc77d236cd4572c773dd72122c957520bd8:video/demo.mp4"
+ORIGIN = "http://demo.local"
+SOURCE = "验收记录回看   /   2026.10.10"
 
-CAPTION_JS = """(text) => {
-  let el = document.getElementById('__cap');
-  if (!el) { el = document.createElement('div'); el.id='__cap';
-    el.style.cssText='position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:2147483647;'+
-      'max-width:80%;padding:12px 22px;border-radius:10px;background:rgba(15,23,42,.88);color:#fff;'+
-      'font:600 20px/1.5 "Microsoft YaHei",sans-serif;text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.35);pointer-events:none';
-  }
-  const host = document.querySelector('dialog[open]') || document.documentElement;
-  if (el.parentNode !== host) host.appendChild(el);
-  el.textContent = text; el.style.display = text ? 'block' : 'none';
-}"""
+
+def record(browser):
+    data = json.loads(ARCHIVE.read_text(encoding="utf-8"))
+    buggy = dict(data["buggy"], findings=data["findings"])
+    fixed = dict(data["fixed"], findings=[])
+    assert buggy["counts"] == dict(passed=20, rejected=43, exception=15, timeout=2)
+    assert fixed["counts"] == dict(passed=20, rejected=60)
+    assert len(data["regressions"]) == len(buggy["findings"]) == 6
+    assert all(r["fixed"]["category"] == "rejected" for r in data["regressions"])
+    env = Environment(autoescape=True)
+
+    def template(name, **kwargs):
+        return env.from_string((UI / "templates" / name).read_text(encoding="utf-8")).render(**kwargs)
+
+    pages = {
+        "/": Path(__file__).with_name("demo_stage.html").read_text(encoding="utf-8"),
+        "/app": template("index.html", buggy="code/examples/datacraft-buggy"),
+        "/report": template("report.html", job=buggy),
+    }
+    responses = {"/api/jobs": [fixed, buggy], "/api/inspect": {"config": buggy["config"]}}
+    for job in (buggy, fixed):
+        responses["/api/jobs/" + job["id"]] = job
+
+    def offline(route):
+        url = route.request.url.removeprefix(ORIGIN)
+        if url in pages:
+            route.fulfill(content_type="text/html; charset=utf-8", body=pages[url])
+        elif url in responses:
+            route.fulfill(json=responses[url])
+        elif url in ("/static/app.css", "/static/app.js", "/static/display.js", "/static/api.js"):
+            route.fulfill(path=UI / url[1:])
+        else:
+            route.abort()
+
+    page = browser.new_page(viewport=dict(width=1920, height=1080), color_scheme="light",
+                            reduced_motion="reduce")
+    page.set_default_timeout(5000)
+    page.route("**/*", offline)
+    page.goto(ORIGIN)
+    app = page.frames[1]
+    app.wait_for_selector("[data-job]")
+    timeline = []
+    frames = 0
+
+    def shot(n):
+        nonlocal frames
+        filename = f"shot-{len(timeline):04}.jpg"
+        page.screenshot(path=RAW / filename, quality=95)
+        timeline.append(f"file {filename}\nduration {n / 25:.3f}\n")
+        frames += n
+
+    def hold(until):
+        assert 25 * until > frames
+        shot(25 * until - frames)
+
+    def caption(step, text, source=SOURCE):
+        print(frames / 25, step, text, flush=True)
+        page.evaluate("""([s,t,r])=>{
+          for(const [id,v] of Object.entries({step:s,text:t,source:r}))
+            document.getElementById(id).textContent=v;
+          highlight.style.display=cursor.style.display='none';
+        }""", [step, text, source])
+
+    def mark(selector):
+        box = app.locator(selector).first.bounding_box()
+        page.evaluate("""b=>Object.assign(highlight.style,{display:'block',
+            left:b.x-72+'px',top:b.y-104+'px',width:b.width+16+'px',height:b.height+16+'px'})""", box)
+
+    def animate(js, count=15):
+        for i in range(1, count + 1):
+            x = i / count
+            page.evaluate("t=>{" + js + "}", x*x*(3-2*x))
+            shot(1)
+
+    def scroll(target):
+        start = app.evaluate("scrollY")
+        end = app.locator(target).first.evaluate(
+            "e=>Math.max(0,Math.min(scrollY+e.getBoundingClientRect().top-65,document.documentElement.scrollHeight-innerHeight))")
+        animate(f"frames[0].scrollTo(0,{start}+({end}-{start})*t)", 20)
+
+    caption("开场  /  00", "DataCraft 是一个处理 JSON 的命令行程序，演示使用人工设置缺陷的教学版本。")
+    animate("orbit.style.transform='scale('+(0.86+0.14*t)+')';orbit.style.opacity=t", 20)
+    hold(5)
+    page.locator("#open").evaluate("e=>e.hidden=true")
+    caption("输入  /  01", "选择教学示例，把待测软件的目录填入工作区。", "新版界面   /   归档配置")
+    button = app.locator("#use-buggy")
+    box = button.bounding_box()
+    x, y = box["x"] + box["width"]/2 - 64, box["y"] + box["height"]/2 - 96
+    animate(f"Object.assign(cursor.style,{{display:'block',left:({x}-23+260*(1-t))+'px',top:({y}-23-170*(1-t))+'px'}})", 18)
+    button.click()
+    app.wait_for_selector("#notice:not([hidden])")
+    page.evaluate("cursor.style.display='none'")
+    mark("#directory")
+    hold(10)
+    caption("配置  /  01", "本次配置共 80 个用例，单次执行时限为 1 秒。", "新版界面   /   归档配置")
+    scroll("#command")
+    mark(".fields.three")
+    hold(14)
+    mark("#start")
+    hold(15)
+    caption("执行  /  02", "上方是用例进度，下方的分组会随运行结果更新。", "原始运行录像   /   3 倍速")
+    hold(20)
+    caption("执行  /  02", "红色代表异常，黄色代表超时。蓝色表示程序按约定拒绝了输入。", "原始运行录像   /   3 倍速")
+    hold(25)
+
+    def history(job):
+        app.locator('[data-job="' + job["id"] + '"]').click()
+        app.wait_for_function("id=>document.querySelector('#job-id').textContent.includes(id)", arg=job["id"])
+        app.evaluate("window.scrollTo(0,0)")
+
+    history(buggy)
+    caption("统计  /  03", "80 个用例中有 15 次异常、2 次超时，合计 17 次。")
+    mark(".metrics")
+    hold(30)
+    caption("分组  /  03", "同一类失败可以反复出现。每张卡片都记录了这一组出现的次数。")
+    scroll("#findings")
+    hold(35)
+    caption("分组  /  03", "前三组都叫 KeyError，分别出现 1、3、5 次。分组还考虑了调用位置。")
+    for index in range(1, 4):
+        mark(f"#findings article:nth-child({index})")
+        hold(35 + 2 * index)
+    caption("输出  /  04", "任务结果可以导出。这里打开软件生成的离线 HTML，查看这次运行的汇总。")
+    scroll("#html-report")
+    mark("#html-report")
+    hold(44)
+    page.evaluate("highlight.style.display='none'")
+    app.goto(ORIGIN + "/report")
+    app.wait_for_selector(".facts")
+    hold(47)
+    mark(".counts")
+    hold(49)
+    app.goto(ORIGIN + "/app")
+    history(fixed)
+    caption("对照  /  05", "切换到修复版记录。20 次通过，60 次正常拒绝，没有观察到异常或超时。")
+    mark(".metrics")
+    hold(53)
+    mark(".metric.is-findings")
+    hold(55)
+    caption("结论  /  06", "17 是发生次数，6 是按失败签名合并后的组数。")
+    page.evaluate("document.querySelector('#compare').hidden=false")
+    animate("document.querySelectorAll('.bar').forEach(e=>e.style.clipPath='inset(0 '+(100-100*t)+'% 0 0)')", 22)
+    hold(60)
+    caption("结论  /  06", "这次核对覆盖六份代表输入，结论仅适用于这里展示的教学实验。")
+    hold(65)
+    (RAW / "timeline.txt").write_text("".join(timeline) + f"file shot-{len(timeline)-1:04}.jpg\n", encoding="utf-8")
 
 
 def main():
-    shutil.rmtree(DATA, ignore_errors=True); shutil.rmtree(VID, ignore_errors=True)
-    env = dict(os.environ, PYTHONUTF8="1")
-    server = subprocess.Popen([str(PY), "-m", "crashlens", "serve", "--port", str(PORT), "--data-dir", str(DATA)],
-                              cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        for _ in range(60):
-            try: urllib.request.urlopen(URL, timeout=1); break
-            except Exception: time.sleep(0.5)
-        with sync_playwright() as p:
-            browser = p.chromium.launch(channel="msedge", headless=True)
-            ctx = browser.new_context(viewport={"width": 1440, "height": 900}, color_scheme="light", bypass_csp=True,
-                                      record_video_dir=str(VID), record_video_size={"width": 1440, "height": 900})
-            page = ctx.new_page()
-            cap = lambda t, wait=0: (page.evaluate(CAPTION_JS, t), page.wait_for_timeout(wait))
-            page.goto(URL); page.wait_for_timeout(800)
-            cap("CrashLens 软件测试平台：输入待测软件目录 → 动态执行 → 捕获崩溃/异常 → 输出 Bug 报告", 4500)
-            cap("待测软件：DataCraft（命令行 JSON 处理程序），含教学用预设缺陷", 3000)
-
-            # 1. 输入：待测软件目录
-            page.click("#use-buggy"); page.wait_for_timeout(1200)
-            cap("① 输入待测软件所在目录，平台自动读取 crashlens.toml（启动命令、输入方式、种子）", 4500)
-            page.hover("#command"); cap("启动命令 [\"{python}\", \"datacraft.py\"]，通过标准输入传入测试数据", 3500)
-            page.hover("#max-cases"); cap("生成 80 个测试用例，单次超时 1 秒，随机种子 42（结果可复现）", 3500)
-
-            # 2. 动态执行
-            cap("② 开始动态测试：真实启动目标进程，执行变异生成的输入", 2000)
-            page.click("#start")
-            page.wait_for_selector("#job-view:not([hidden])")
-            cap("正在执行：正常种子预检 → 边界值 / JSON 结构变异 / 字节变异", 0)
-            page.wait_for_function("document.getElementById('state-badge').textContent==='已完成'", timeout=240000)
-            page.wait_for_timeout(1500)
-            job_url = page.url
-            cap("③ 测试完成：未捕获异常、超时等失败被自动捕获并按类型与位置归组", 4500)
-            page.hover("#spectrum"); cap("结果谱带：通过 / 正常拒绝 / 异常 / 超时 的分布", 3000)
-            page.locator("#findings").scroll_into_view_if_needed(); page.mouse.wheel(0, 350)
-            cap("发现列表：每个分组都有出现次数、首次用例号、重放一致性和输入缩减结果", 5000)
-
-            # 3. 查看证据（优先 ZeroDivisionError）
-            cards = page.locator("#findings article")
-            target = cards.filter(has_text="ZeroDivisionError")
-            target = target.first if target.count() else cards.first
-            target.scroll_into_view_if_needed(); target.locator("button").click()
-            page.wait_for_selector("#evidence-dialog[open]"); page.wait_for_timeout(800)
-            cap("④ 查看 Bug 证据：触发输入、退出状态、两次重放均复现", 4500)
-            dlg = page.locator("#evidence-dialog")
-            for msg in ("错误堆栈：定位到 datacraft.py 中出错的代码行", "自动缩减后的最小触发输入（已重放验证）"):
-                dlg.hover(); page.mouse.wheel(0, 420); cap(msg, 3500)
-            dlg.hover(); page.mouse.wheel(0, 600); page.wait_for_timeout(500)
-
-            # 4. 重放
-            cap("⑤ 一键重放失败用例，确认 Bug 稳定可复现", 2500)
-            page.click("#replay-evidence")
-            page.wait_for_function("document.getElementById('job-title').textContent==='失败用例重放' && document.getElementById('state-badge').textContent==='已完成'", timeout=120000)
-            page.wait_for_timeout(800)
-            cap("重放结果：再次观察到相同失败签名 —— Bug 可复现", 4500)
-
-            # 5. 修复版本回归
-            page.goto('about:blank'); page.goto(job_url); page.wait_for_function("document.getElementById('state-badge').textContent==='已完成'")
-            page.wait_for_timeout(800)
-            cards = page.locator("#findings article")
-            target = cards.filter(has_text="ZeroDivisionError")
-            target = target.first if target.count() else cards.first
-            target.locator("button").click(); page.wait_for_selector("#evidence-dialog[open]")
-            page.locator("#regression-directory").scroll_into_view_if_needed()
-            page.fill("#regression-directory", FIXED)
-            cap("⑥ 修复版本回归：用修复后的 datacraft-fixed 运行同一触发输入", 3500)
-            page.click("#regression-evidence")
-            page.wait_for_function("document.getElementById('job-title').textContent==='修复版本回归' && document.getElementById('state-badge').textContent==='已完成'", timeout=120000)
-            page.wait_for_timeout(800)
-            cap("回归结果：此输入已被正常处理或拒绝，原异常不再出现", 4500)
-
-            # 6. 输出：报告
-            page.goto('about:blank'); page.goto(job_url); page.wait_for_function("document.getElementById('state-badge').textContent==='已完成'")
-            href = page.get_attribute("#html-report", "href")
-            page.locator("#html-report").scroll_into_view_if_needed(); page.hover("#html-report")
-            cap("⑦ 输出：导出 HTML / JSON 报告，或下载完整证据 ZIP", 3500)
-            page.set_content(page.request.get(URL + href).text()); page.wait_for_timeout(1000)
-            cap("离线 HTML 报告：列出在待测软件中找到的全部 Bug 及证据", 4000)
-            page.mouse.wheel(0, 500); page.wait_for_timeout(1500)
-            page.get_by_text("发现与证据").first.evaluate("e => e.scrollIntoView({behavior:'smooth'})")
-            page.wait_for_timeout(1200)
-            cap("报告中的每个 Bug：失败分类、触发输入、错误堆栈、重放与缩减记录", 3000)
-            for _ in range(6):
-                page.mouse.wheel(0, 450); page.wait_for_timeout(1400)
-            page.evaluate("window.scrollTo(0,0)"); page.wait_for_timeout(500)
-            cap("演示完成：目录输入 → 动态执行 → 捕获崩溃 → 复现 / 回归 → Bug 报告", 4500)
-            video = page.video
-            ctx.close(); browser.close()
-            print("VIDEO", video.path())
-    finally:
-        server.terminate()
-        try: server.wait(10)
-        except Exception: server.kill()
+    RAW.mkdir(parents=True, exist_ok=True)
+    source = RAW / "original.mp4"
+    if not source.is_file() or not source.stat().st_size:
+        source.write_bytes(subprocess.check_output(["git", "show", OLD], cwd=ROOT))
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="msedge", headless=True)
+        record(browser)
+        browser.close()
+    subprocess.run([
+        "ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-i", "timeline.txt",
+        "-ss", "23.64", "-t", "30", "-i", source.name, "-filter_complex",
+        "[0:v]fps=25,format=yuv420p[base];"
+        "[1:v]crop=1152:540:268:210,scale=1792:840:flags=lanczos,"
+        "setpts=(PTS-STARTPTS)/3+15/TB[run];"
+        "[base][run]overlay=64:96:enable='gte(t,15)*lt(t,25)',"
+        "fade=t=in:d=0.32,fade=t=out:st=64.4:d=0.6",
+        "-an", "-t", "65", "-c:v", "libx264", "-crf", "16", "-preset", "veryfast",
+        "-pix_fmt", "yuv420p", "-movflags", "+faststart", "candidate.mp4",
+    ], cwd=RAW, check=True)
 
 
 if __name__ == "__main__":
